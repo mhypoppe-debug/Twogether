@@ -246,6 +246,36 @@ function monthsRemainingInclusive(targetDateStr, viewedMonthIdx) {
   return Math.max(1, months);
 }
 
+// What ReserveGoalCard would suggest setting aside this month for a given reserve —
+// same formula, computed standalone so "log all suggested" can run it across every
+// category at once instead of one card at a time.
+function suggestedReserveContribution(household, cat, selectedMonth) {
+  const arr = household.actual.reserve[cat] || zeros();
+  const linkedDebt = (household.debts || []).find(d => d.linkedCategory?.type === "reserve" && d.linkedCategory?.name === cat) || null;
+
+  if (linkedDebt) {
+    const linkedPayment = nextDebtPaymentTotal(linkedDebt);
+    const linkedMode = linkedDebt.reserveSurplusMode || "add";
+    if (linkedMode === "net") {
+      const linkedCycle = debtCycleInfo(linkedDebt, selectedMonth);
+      const savedThisCycleBeforeThisMonth = arr.slice(linkedCycle.cycleStartMonth, selectedMonth).reduce((a, b) => a + b, 0);
+      const linkedStillNeeded = Math.max(0, linkedPayment.total - savedThisCycleBeforeThisMonth);
+      return linkedStillNeeded / linkedCycle.remainingMonths;
+    }
+    return linkedPayment.total / linkedPayment.monthsPerPeriod;
+  }
+
+  const goal = household.reserveGoals?.[cat] || { targetAmount: 0, targetDate: "" };
+  const target = Number(goal?.targetAmount) || 0;
+  const remainingMonths = monthsRemainingInclusive(goal?.targetDate, selectedMonth);
+  if (!(target > 0 && remainingMonths !== null)) return 0;
+  const savedYtd = arr.slice(0, selectedMonth + 1).reduce((a, b) => a + b, 0);
+  const monthly = arr[selectedMonth] || 0;
+  const savedBeforeThisMonth = savedYtd - monthly;
+  const stillNeeded = Math.max(0, target - savedBeforeThisMonth);
+  return stillNeeded / remainingMonths;
+}
+
 /* ============================================================
    SHARED UI BITS
    ============================================================ */
@@ -2125,6 +2155,7 @@ function ReservesView({ household, update, selectedMonth, setSelectedMonth }) {
   const [note, setNote] = useState("");
   const [loggedBy, setLoggedBy] = useState(household.partners?.[0] || "");
   const [chartMode, setChartMode] = useState("month"); // "month" | "ytd"
+  const [logAllResult, setLogAllResult] = useState("");
 
   const reorderReserve = (fromCat, toCat) => {
     if (fromCat === toCat) return;
@@ -2154,6 +2185,34 @@ function ReservesView({ household, update, selectedMonth, setSelectedMonth }) {
       };
     });
     setAmount(""); setNote("");
+  };
+  const logAllSuggested = () => {
+    // Decide what to log from the household already in hand — `update`'s own callback
+    // runs asynchronously (as a React state updater), so any count/total built inside it
+    // wouldn't be ready yet when we go to show the result message right after.
+    const cats = visibleCategories(household, "reserve", selectedMonth).filter(cat => !(household.archivedReserves || []).includes(cat));
+    const reserveActual = { ...household.actual.reserve };
+    const newTx = [];
+    let loggedTotal = 0;
+    cats.forEach(cat => {
+      const arr = reserveActual[cat] || zeros();
+      if ((arr[selectedMonth] || 0) > 0) return; // already has a contribution logged this month — don't double up
+      const suggested = Math.round((suggestedReserveContribution(household, cat, selectedMonth) || 0) * 100) / 100;
+      if (!(suggested > 0)) return;
+      const nextArr = [...arr];
+      nextArr[selectedMonth] = suggested;
+      reserveActual[cat] = nextArr;
+      newTx.push({
+        id: `${Date.now()}-${cat}`, month: selectedMonth, type: "reserve", category: cat, amount: suggested,
+        note: "Suggested amount, logged all at once", loggedBy: loggedBy || null,
+        date: new Date().toISOString().slice(0, 10),
+      });
+      loggedTotal += suggested;
+    });
+    if (newTx.length > 0) {
+      update(h => ({ ...h, actual: { ...h.actual, reserve: reserveActual }, transactions: [...newTx, ...h.transactions] }));
+    }
+    setLogAllResult(newTx.length > 0 ? `Logged ${fmt(loggedTotal, 2)} across ${newTx.length} reserve${newTx.length === 1 ? "" : "s"}.` : "Nothing to log — every reserve already has a contribution this month (or no suggested amount).");
   };
   const deleteTransaction = (tx) => {
     update(h => {
@@ -2386,13 +2445,27 @@ function ReservesView({ household, update, selectedMonth, setSelectedMonth }) {
           <button onClick={addTransaction} style={{ ...fontBody, background: COLORS.primary, color: "#fff", border: "none", borderRadius: 8, padding: "0 18px", fontWeight: 700, cursor: "pointer" }}>Add</button>
         </div>
         {household.partners?.length > 0 && (
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
             <span style={{ ...fontBody, fontSize: 12, color: COLORS.inkSoft, fontWeight: 600 }}>Logged by:</span>
             {household.partners.map(p => (
               <Chip key={p} active={loggedBy === p} onClick={() => setLoggedBy(p)}>{p}</Chip>
             ))}
           </div>
         )}
+        <div style={{ borderTop: `1px solid ${COLORS.border}`, paddingTop: 14 }}>
+          <button
+            onClick={logAllSuggested}
+            style={{
+              ...fontBody, width: "100%", background: COLORS.lavender, color: COLORS.primary, border: "none",
+              borderRadius: 8, padding: "10px 14px", fontWeight: 700, fontSize: 13, cursor: "pointer",
+            }}
+          >
+            Log all suggested contributions for this month
+          </button>
+          {logAllResult && (
+            <p style={{ ...fontBody, fontSize: 12, color: COLORS.inkSoft, margin: "8px 0 0" }}>{logAllResult}</p>
+          )}
+        </div>
       </Card>
 
       {reserveTx.length > 0 && (
