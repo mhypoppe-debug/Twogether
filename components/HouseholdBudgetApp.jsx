@@ -56,7 +56,11 @@ function paletteFor(theme) {
 let PALETTE = ["#8E44AD", "#5B2159", "#E8A33D", "#B983CC", "#2F8F6B", "#D1495B", "#6B4C8A", "#C77DFF"];
 
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const DEFAULT_MONTH_IDX = new Date().getMonth(); // open on the current real-world month
+// "selectedMonth" is an absolute month count, not a 0-11 index — month 0 is January of
+// EPOCH_YEAR, month 12 is January of EPOCH_YEAR+1, and so on, so the calendar can just
+// keep going past December instead of stopping at the end of one year.
+const EPOCH_YEAR = 2026;
+const DEFAULT_MONTH_IDX = (new Date().getFullYear() - EPOCH_YEAR) * 12 + new Date().getMonth(); // open on the current real-world month
 
 const SUGGESTED = {
   income: ["Partner 1 Salary", "Partner 2 Salary", "Bonus", "Investments / Dividends", "Other / Extra"],
@@ -235,6 +239,14 @@ function renameCategory(h, type, oldName, newName) {
 }
 
 const TODAY = new Date(2026, 6, 14); // fixed "today" for this demo — July 14, 2026
+
+// Helpers for turning an absolute month index back into a real year/month, and for
+// finding where the calendar year containing it begins (so "year to date" views reset
+// each January instead of accumulating forever).
+function monthInYear(absIdx) { return ((absIdx % 12) + 12) % 12; }
+function yearOf(absIdx) { return EPOCH_YEAR + Math.floor(absIdx / 12); }
+function monthLabel(absIdx) { return `${MONTHS[monthInYear(absIdx)]} ${yearOf(absIdx)}`; }
+function calendarYearStart(absIdx) { return Math.floor(absIdx / 12) * 12; }
 
 // Months from the viewed month up to (and including) the target month — i.e. how many
 // months, counting this one, are left to set money aside before the bill is due.
@@ -770,6 +782,10 @@ function computeKpis(h, monthIdx) {
 }
 
 function MonthSwitcher({ selectedMonth, setSelectedMonth }) {
+  // The dropdown lists the 12 months of whichever calendar year is currently being
+  // viewed — the arrows roll from December straight into January of the next (or
+  // previous) year, so there's no upper bound to how far this can go.
+  const yearStart = calendarYearStart(selectedMonth);
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
       <button
@@ -791,15 +807,13 @@ function MonthSwitcher({ selectedMonth, setSelectedMonth }) {
           outline: "none", cursor: "pointer", padding: "2px 4px",
         }}
       >
-        {MONTHS.map((m, i) => <option key={m} value={i}>{m} {new Date().getFullYear()}</option>)}
+        {MONTHS.map((m, i) => <option key={m} value={yearStart + i}>{m} {yearOf(yearStart)}</option>)}
       </select>
       <button
-        onClick={() => setSelectedMonth(m => Math.min(11, m + 1))}
-        disabled={selectedMonth === 11}
+        onClick={() => setSelectedMonth(m => m + 1)}
         style={{
           background: COLORS.lavender, border: "none", borderRadius: 8, width: 30, height: 30, display: "flex",
-          alignItems: "center", justifyContent: "center", cursor: selectedMonth === 11 ? "default" : "pointer",
-          opacity: selectedMonth === 11 ? 0.4 : 1, color: COLORS.primary,
+          alignItems: "center", justifyContent: "center", cursor: "pointer", color: COLORS.primary,
         }}
       >
         <ChevronRight size={16} />
@@ -932,16 +946,17 @@ function Dashboard({ household, selectedMonth, setSelectedMonth }) {
   const kpis = useMemo(() => computeKpis(household, selectedMonth), [household, selectedMonth]);
   const dashboardDecimals = household.preferences?.showDecimals ? 2 : 0;
 
+  const yearStart = calendarYearStart(selectedMonth);
   const monthlyData = MONTHS.map((m, i) => ({
     month: m,
-    Income: sumMonth(household.actual.income, i),
-    Expenses: sumMonth(household.actual.expense, i),
-    Reserved: sumMonth(household.actual.reserve, i),
+    Income: sumMonth(household.actual.income, yearStart + i),
+    Expenses: sumMonth(household.actual.expense, yearStart + i),
+    Reserved: sumMonth(household.actual.reserve, yearStart + i),
   }));
 
   const spendingData = [
-    ...household.categories.expense.map(c => ({ name: c, icon: household.categoryIcons?.expense?.[c], reserved: false, value: (household.actual.expense[c] || zeros()).slice(0, selectedMonth + 1).reduce((a, b) => a + b, 0) })),
-    ...household.categories.reserve.map(c => ({ name: c, icon: household.categoryIcons?.reserve?.[c], reserved: true, value: (household.actual.reserve[c] || zeros()).slice(0, selectedMonth + 1).reduce((a, b) => a + b, 0) })),
+    ...household.categories.expense.map(c => ({ name: c, icon: household.categoryIcons?.expense?.[c], reserved: false, value: (household.actual.expense[c] || zeros()).slice(yearStart, selectedMonth + 1).reduce((a, b) => a + b, 0) })),
+    ...household.categories.reserve.map(c => ({ name: c, icon: household.categoryIcons?.reserve?.[c], reserved: true, value: (household.actual.reserve[c] || zeros()).slice(yearStart, selectedMonth + 1).reduce((a, b) => a + b, 0) })),
   ].filter(d => d.value > 0).sort((a, b) => b.value - a.value);
   const spendingMax = Math.max(1, ...spendingData.map(d => d.value));
   const spendingTotal = spendingData.reduce((a, d) => a + d.value, 0);
@@ -989,7 +1004,7 @@ function Dashboard({ household, selectedMonth, setSelectedMonth }) {
   return (
     <div className="page-content" style={{ flex: 1 }}>
       <h1 style={{ ...fontDisplay, fontSize: 30, color: COLORS.ink, margin: "0 0 4px" }}>Where you stand</h1>
-      <p style={{ ...fontBody, color: COLORS.inkSoft, margin: "0 0 20px", fontSize: 14 }}>{MONTHS[selectedMonth]} {new Date().getFullYear()}</p>
+      <p style={{ ...fontBody, color: COLORS.inkSoft, margin: "0 0 20px", fontSize: 14 }}>{monthLabel(selectedMonth)}</p>
 
       <div className="kpi-row" style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 20 }}>
         <KpiCard icon={Wallet} label="Bank balance" value={kpis.bankBalance} tone={COLORS.accent} decimals={dashboardDecimals} />
@@ -1015,7 +1030,7 @@ function Dashboard({ household, selectedMonth, setSelectedMonth }) {
       ) : (
         <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
           <Card style={{ flex: 2, minWidth: 340 }}>
-            <h3 style={{ ...fontDisplay, fontSize: 16, margin: "0 0 16px", color: COLORS.ink }}>Year at a glance</h3>
+            <h3 style={{ ...fontDisplay, fontSize: 16, margin: "0 0 16px", color: COLORS.ink }}>{yearOf(selectedMonth)} at a glance</h3>
             <ResponsiveContainer width="100%" height={240}>
               <BarChart data={monthlyData}>
                 <CartesianGrid strokeDasharray="3 3" stroke={COLORS.border} vertical={false} />
@@ -1078,7 +1093,7 @@ function IncomeView({ household, update, selectedMonth, setSelectedMonth }) {
     if (!category || !amount) return;
     update(h => {
       const arr = [...(h.actual.income[category] || zeros())];
-      arr[selectedMonth] += Number(amount);
+      arr[selectedMonth] = (arr[selectedMonth] || 0) + Number(amount);
       const tx = {
         id: Date.now(), month: selectedMonth, type: "income", category, amount: Number(amount), note, loggedBy: loggedBy || null,
         date: new Date().toISOString().slice(0, 10),
@@ -1095,7 +1110,7 @@ function IncomeView({ household, update, selectedMonth, setSelectedMonth }) {
   const deleteTransaction = (tx) => {
     update(h => {
       const arr = [...(h.actual.income[tx.category] || zeros())];
-      arr[tx.month] = Math.max(0, arr[tx.month] - tx.amount);
+      arr[tx.month] = Math.max(0, (arr[tx.month] || 0) - tx.amount);
       return {
         ...h,
         actual: { ...h.actual, income: { ...h.actual.income, [tx.category]: arr } },
@@ -1121,7 +1136,7 @@ function IncomeView({ household, update, selectedMonth, setSelectedMonth }) {
   const monthIncomeTotal = monthIncomeData.reduce((a, d) => a + d.value, 0);
 
   const incomeBreakdown = household.categories.income
-    .map(c => ({ name: c, icon: household.categoryIcons?.income?.[c], value: (household.actual.income[c] || zeros()).slice(0, selectedMonth + 1).reduce((a, b) => a + b, 0) }))
+    .map(c => ({ name: c, icon: household.categoryIcons?.income?.[c], value: (household.actual.income[c] || zeros()).slice(calendarYearStart(selectedMonth), selectedMonth + 1).reduce((a, b) => a + b, 0) }))
     .filter(d => d.value > 0)
     .sort((a, b) => b.value - a.value);
   const incomeYtd = incomeBreakdown.reduce((a, d) => a + d.value, 0);
@@ -1133,13 +1148,13 @@ function IncomeView({ household, update, selectedMonth, setSelectedMonth }) {
   return (
     <div className="page-content" style={{ flex: 1 }}>
       <h1 style={{ ...fontDisplay, fontSize: 30, color: COLORS.ink, margin: "0 0 4px" }}>Income</h1>
-      <p style={{ ...fontBody, color: COLORS.inkSoft, margin: "0 0 24px", fontSize: 14 }}>Log income as it comes in — {MONTHS[selectedMonth]}'s breakdown below.</p>
+      <p style={{ ...fontBody, color: COLORS.inkSoft, margin: "0 0 24px", fontSize: 14 }}>Log income as it comes in — {monthLabel(selectedMonth)}'s breakdown below.</p>
 
       {(monthIncomeData.length > 0 || incomeBreakdown.length > 0) && (
         <Card style={{ marginBottom: 20, maxWidth: 480 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14, gap: 8 }}>
             <h3 style={{ ...fontDisplay, fontSize: 17, margin: 0, color: COLORS.ink }}>
-              {chartMode === "ytd" ? "Year to date" : `${MONTHS[selectedMonth]}'s income`}
+              {chartMode === "ytd" ? "Year to date" : `${monthLabel(selectedMonth)}'s income`}
               <span style={{ color: COLORS.inkSoft, fontWeight: 400 }}> · {fmt(chartTotal, 2)}</span>
             </h3>
             <button
@@ -1151,7 +1166,7 @@ function IncomeView({ household, update, selectedMonth, setSelectedMonth }) {
               }}
             >
               <RefreshCw size={13} />
-              {chartMode === "ytd" ? MONTHS[selectedMonth] : "YTD View"}
+              {chartMode === "ytd" ? monthLabel(selectedMonth) : "YTD View"}
             </button>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -1201,9 +1216,9 @@ function IncomeView({ household, update, selectedMonth, setSelectedMonth }) {
       </Card>
 
       <Card>
-        <h3 style={{ ...fontDisplay, fontSize: 16, margin: "0 0 12px", color: COLORS.ink }}>{MONTHS[selectedMonth]} income</h3>
+        <h3 style={{ ...fontDisplay, fontSize: 16, margin: "0 0 12px", color: COLORS.ink }}>{monthLabel(selectedMonth)} income</h3>
         {incomeTx.length === 0 ? (
-          <p style={{ ...fontBody, fontSize: 13, color: COLORS.inkSoft }}>Nothing logged for {MONTHS[selectedMonth]} yet.</p>
+          <p style={{ ...fontBody, fontSize: 13, color: COLORS.inkSoft }}>Nothing logged for {monthLabel(selectedMonth)} yet.</p>
         ) : (
           <div>
             {incomeTx.slice(0, 15).map(tx => (
@@ -1521,7 +1536,7 @@ function ExpensesView({ household, update, selectedMonth, setSelectedMonth }) {
   const logExpense = (cat, amt, txNote, date) => {
     update(h => {
       const arr = [...(h.actual.expense[cat] || zeros())];
-      arr[selectedMonth] += Number(amt);
+      arr[selectedMonth] = (arr[selectedMonth] || 0) + Number(amt);
       const tx = {
         id: Date.now() + Math.random(), month: selectedMonth, type: "expense", category: cat, amount: Number(amt), note: txNote, loggedBy: loggedBy || null,
         date: date || new Date().toISOString().slice(0, 10),
@@ -1559,7 +1574,7 @@ function ExpensesView({ household, update, selectedMonth, setSelectedMonth }) {
   const deleteTransaction = (tx) => {
     update(h => {
       const arr = [...(h.actual.expense[tx.category] || zeros())];
-      arr[tx.month] = Math.max(0, arr[tx.month] - tx.amount);
+      arr[tx.month] = Math.max(0, (arr[tx.month] || 0) - tx.amount);
       return {
         ...h,
         actual: { ...h.actual, expense: { ...h.actual.expense, [tx.category]: arr } },
@@ -1587,7 +1602,7 @@ function ExpensesView({ household, update, selectedMonth, setSelectedMonth }) {
   const monthExpenseTotal = monthExpenseData.reduce((a, d) => a + d.value, 0);
 
   const expenseBreakdown = household.categories.expense
-    .map(c => ({ name: c, icon: household.categoryIcons?.expense?.[c], value: (household.actual.expense[c] || zeros()).slice(0, selectedMonth + 1).reduce((a, b) => a + b, 0) }))
+    .map(c => ({ name: c, icon: household.categoryIcons?.expense?.[c], value: (household.actual.expense[c] || zeros()).slice(calendarYearStart(selectedMonth), selectedMonth + 1).reduce((a, b) => a + b, 0) }))
     .filter(d => d.value > 0)
     .sort((a, b) => b.value - a.value);
   const expenseYtd = expenseBreakdown.reduce((a, d) => a + d.value, 0);
@@ -1599,13 +1614,13 @@ function ExpensesView({ household, update, selectedMonth, setSelectedMonth }) {
   return (
     <div className="page-content" style={{ flex: 1 }}>
       <h1 style={{ ...fontDisplay, fontSize: 30, color: COLORS.ink, margin: "0 0 4px" }}>Expenses</h1>
-      <p style={{ ...fontBody, color: COLORS.inkSoft, margin: "0 0 24px", fontSize: 14 }}>Log purchases as they happen — {MONTHS[selectedMonth]}'s breakdown below.</p>
+      <p style={{ ...fontBody, color: COLORS.inkSoft, margin: "0 0 24px", fontSize: 14 }}>Log purchases as they happen — {monthLabel(selectedMonth)}'s breakdown below.</p>
 
       {(monthExpenseData.length > 0 || expenseBreakdown.length > 0) && (
         <Card style={{ marginBottom: 20, maxWidth: 480 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14, gap: 8 }}>
             <h3 style={{ ...fontDisplay, fontSize: 17, margin: 0, color: COLORS.ink }}>
-              {chartMode === "ytd" ? "Year to date" : `${MONTHS[selectedMonth]}'s expenses`}
+              {chartMode === "ytd" ? "Year to date" : `${monthLabel(selectedMonth)}'s expenses`}
               <span style={{ color: COLORS.inkSoft, fontWeight: 400 }}> · {fmt(chartTotal, 2)}</span>
             </h3>
             <button
@@ -1617,7 +1632,7 @@ function ExpensesView({ household, update, selectedMonth, setSelectedMonth }) {
               }}
             >
               <RefreshCw size={13} />
-              {chartMode === "ytd" ? MONTHS[selectedMonth] : "YTD View"}
+              {chartMode === "ytd" ? monthLabel(selectedMonth) : "YTD View"}
             </button>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -1758,7 +1773,7 @@ function ExpensesView({ household, update, selectedMonth, setSelectedMonth }) {
 
       <Card>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
-          <h3 style={{ ...fontDisplay, fontSize: 16, margin: 0, color: COLORS.ink }}>{MONTHS[selectedMonth]} expenses</h3>
+          <h3 style={{ ...fontDisplay, fontSize: 16, margin: 0, color: COLORS.ink }}>{monthLabel(selectedMonth)} expenses</h3>
           {expenseCategoriesLogged.length > 1 && (
             <select
               value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}
@@ -1772,9 +1787,9 @@ function ExpensesView({ household, update, selectedMonth, setSelectedMonth }) {
           )}
         </div>
         {expenseTx.length === 0 ? (
-          <p style={{ ...fontBody, fontSize: 13, color: COLORS.inkSoft }}>Nothing logged for {MONTHS[selectedMonth]} yet.</p>
+          <p style={{ ...fontBody, fontSize: 13, color: COLORS.inkSoft }}>Nothing logged for {monthLabel(selectedMonth)} yet.</p>
         ) : filteredExpenseTx.length === 0 ? (
-          <p style={{ ...fontBody, fontSize: 13, color: COLORS.inkSoft }}>Nothing logged for {categoryFilter} in {MONTHS[selectedMonth]}.</p>
+          <p style={{ ...fontBody, fontSize: 13, color: COLORS.inkSoft }}>Nothing logged for {categoryFilter} in {monthLabel(selectedMonth)}.</p>
         ) : (
           <div>
             {filteredExpenseTx.map(tx => (
@@ -2112,7 +2127,7 @@ function ReserveGoalCard({ cat, icon, savedYtd, arr, goal, releasedIdx, monthly,
           )}
 
           <p style={{ ...fontBody, fontSize: 12, color: COLORS.inkSoft, margin: "0 0 12px" }}>
-            {fmt(monthly, 2)} set aside in {MONTHS[selectedMonth]} — log contributions above.
+            {fmt(monthly, 2)} set aside in {monthLabel(selectedMonth)} — log contributions above.
           </p>
 
           {isReleased ? (
@@ -2173,7 +2188,7 @@ function ReservesView({ household, update, selectedMonth, setSelectedMonth }) {
     if (!category || !amount) return;
     update(h => {
       const arr = [...(h.actual.reserve[category] || zeros())];
-      arr[selectedMonth] += Number(amount);
+      arr[selectedMonth] = (arr[selectedMonth] || 0) + Number(amount);
       const tx = {
         id: Date.now(), month: selectedMonth, type: "reserve", category, amount: Number(amount), note, loggedBy: loggedBy || null,
         date: new Date().toISOString().slice(0, 10),
@@ -2217,7 +2232,7 @@ function ReservesView({ household, update, selectedMonth, setSelectedMonth }) {
   const deleteTransaction = (tx) => {
     update(h => {
       const arr = [...(h.actual.reserve[tx.category] || zeros())];
-      arr[tx.month] = Math.max(0, arr[tx.month] - tx.amount);
+      arr[tx.month] = Math.max(0, (arr[tx.month] || 0) - tx.amount);
       return {
         ...h,
         actual: { ...h.actual, reserve: { ...h.actual.reserve, [tx.category]: arr } },
@@ -2371,7 +2386,7 @@ function ReservesView({ household, update, selectedMonth, setSelectedMonth }) {
   const monthReserveTotal = monthReserveData.reduce((a, d) => a + d.value, 0);
 
   const reserveBreakdown = household.categories.reserve
-    .map(c => ({ name: c, icon: household.categoryIcons?.reserve?.[c], value: (household.actual.reserve[c] || zeros()).slice(0, selectedMonth + 1).reduce((a, b) => a + b, 0) }))
+    .map(c => ({ name: c, icon: household.categoryIcons?.reserve?.[c], value: (household.actual.reserve[c] || zeros()).slice(calendarYearStart(selectedMonth), selectedMonth + 1).reduce((a, b) => a + b, 0) }))
     .filter(d => d.value > 0)
     .sort((a, b) => b.value - a.value);
   const reserveYtd = reserveBreakdown.reduce((a, d) => a + d.value, 0);
@@ -2393,7 +2408,7 @@ function ReservesView({ household, update, selectedMonth, setSelectedMonth }) {
         <Card style={{ marginTop: 16, marginBottom: 20, maxWidth: 480 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14, gap: 8 }}>
             <h3 style={{ ...fontDisplay, fontSize: 17, margin: 0, color: COLORS.ink }}>
-              {chartMode === "ytd" ? "Year to date" : `${MONTHS[selectedMonth]}'s reserves`}
+              {chartMode === "ytd" ? "Year to date" : `${monthLabel(selectedMonth)}'s reserves`}
               <span style={{ color: COLORS.inkSoft, fontWeight: 400 }}> · {fmt(chartTotal, 2)}</span>
             </h3>
             <button
@@ -2405,7 +2420,7 @@ function ReservesView({ household, update, selectedMonth, setSelectedMonth }) {
               }}
             >
               <RefreshCw size={13} />
-              {chartMode === "ytd" ? MONTHS[selectedMonth] : "YTD View"}
+              {chartMode === "ytd" ? monthLabel(selectedMonth) : "YTD View"}
             </button>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -2470,7 +2485,7 @@ function ReservesView({ household, update, selectedMonth, setSelectedMonth }) {
 
       {reserveTx.length > 0 && (
         <Card style={{ marginBottom: 20 }}>
-          <h3 style={{ ...fontDisplay, fontSize: 16, margin: "0 0 12px", color: COLORS.ink }}>{MONTHS[selectedMonth]} contributions</h3>
+          <h3 style={{ ...fontDisplay, fontSize: 16, margin: "0 0 12px", color: COLORS.ink }}>{monthLabel(selectedMonth)} contributions</h3>
           <div>
             {reserveTx.slice(0, 15).map(tx => (
               <div key={tx.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 0", borderBottom: `1px solid ${COLORS.border}`, ...fontBody, fontSize: 13 }}>
@@ -3355,7 +3370,7 @@ function ChangeCategoriesPanel({ type, suggestions, household, update, selectedM
       {open && (
         <>
           <p style={{ ...fontBody, fontSize: 12, color: COLORS.inkSoft, margin: "0 0 12px" }}>
-            Removing a category hides it from {MONTHS[selectedMonth]} onward — earlier months keep showing it. A new category only appears from {MONTHS[selectedMonth]} on.
+            Removing a category hides it from {monthLabel(selectedMonth)} onward — earlier months keep showing it. A new category only appears from {monthLabel(selectedMonth)} on.
           </p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
             {visible.map(c => (
