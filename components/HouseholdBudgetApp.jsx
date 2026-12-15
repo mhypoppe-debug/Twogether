@@ -1916,7 +1916,7 @@ function ReserveGoalCard({ cat, icon, savedYtd, arr, goal, releasedIdx, monthly,
   };
 
   return (
-    <Card style={{ marginBottom: 16 }}>
+    <Card style={{ marginBottom: 16, width: "100%", maxWidth: "100%", boxSizing: "border-box" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
         <h4 style={{ ...fontDisplay, fontSize: 18, margin: 0, color: COLORS.ink, display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
           <GripVertical size={16} color={COLORS.inkSoft} style={{ cursor: "grab", flexShrink: 0 }} />
@@ -2460,7 +2460,7 @@ function ReservesView({ household, update, selectedMonth, setSelectedMonth }) {
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={() => { if (draggedCat) reorderReserve(draggedCat, cat); setDraggedCat(null); }}
                     onDragEnd={() => setDraggedCat(null)}
-                    style={{ opacity: draggedCat === cat ? 0.5 : 1 }}
+                    style={{ opacity: draggedCat === cat ? 0.5 : 1, width: "100%", minWidth: 0, boxSizing: "border-box" }}
                   >
                     <ReserveGoalCard
                       cat={cat}
@@ -2688,7 +2688,7 @@ function DebtCard({ debt, household, previewExtra = 0, onChange, onDelete }) {
   };
 
   return (
-    <Card style={{ marginBottom: 16 }}>
+    <Card style={{ marginBottom: 16, width: "100%", maxWidth: "100%", boxSizing: "border-box" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
         <h4 style={{ ...fontDisplay, fontSize: 18, margin: 0, color: COLORS.ink, display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
           {editingName ? (
