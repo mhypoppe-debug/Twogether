@@ -122,16 +122,15 @@ let CURRENCY_SYMBOL = "$";
 let NUMBER_LOCALE = "en-US"; // "en-US" -> 1,234.56   ·   "de-DE" -> 1.234,56
 let DATE_FORMAT = "MDY";
 let DENSITY = "comfortable"; // "comfortable" | "compact"
-let SHOW_DECIMALS = true; // Settings > Preferences toggle — false rounds every amount to whole numbers
 const spacing = (comfortable, compact) => (DENSITY === "compact" ? compact : comfortable);
 
-// decimals defaults to 0 (Dashboard and Debt always show whole numbers); other tabs pass
-// 2, unless the user has turned decimals off in Settings, in which case it's always 0.
+// decimals defaults to 0 (Dashboard and Debt always show whole numbers, Dashboard only
+// switching to 2 when the user turns on Settings > Preferences > "Show decimals on
+// Dashboard"); every other tab always passes 2.
 const fmt = (n, decimals = 0) => {
-  const d = SHOW_DECIMALS ? decimals : 0;
   const v = Number(n) || 0;
   const neg = v < 0;
-  return (neg ? `-${CURRENCY_SYMBOL}` : CURRENCY_SYMBOL) + Math.abs(v).toLocaleString(NUMBER_LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
+  return (neg ? `-${CURRENCY_SYMBOL}` : CURRENCY_SYMBOL) + Math.abs(v).toLocaleString(NUMBER_LOCALE, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 };
 
 function formatDate(dateStr) {
@@ -176,7 +175,7 @@ function emptyHousehold() {
       numberFormat: "US",   // "US" = 1,234.56   ·   "EU" = 1.234,56
       dateFormat: "MDY",    // "MDY" = 07/14/2026   ·   "DMY" = 14/07/2026
       density: "comfortable", // "comfortable" | "compact"
-      showDecimals: true, // false rounds every shown amount to whole numbers
+      showDecimals: false, // Dashboard only — true shows cents on the KPI cards & charts there
     },
   };
 }
@@ -802,6 +801,7 @@ function reserveMonthlySuggestion(household, cat, selectedMonth) {
 }
 
 function StatusOverview({ household, selectedMonth }) {
+  const decimals = household.preferences?.showDecimals ? 2 : 0;
   const visibleReserve = (household.categories.reserve || []).filter(cat => !(household.archivedReserves || []).includes(cat));
 
   // A small overshoot isn't really worth a headline — require a solid amount of extra
@@ -854,16 +854,16 @@ function StatusOverview({ household, selectedMonth }) {
   let positive = null;
   if (debtWins.length > 0) {
     const best = debtWins.sort((a, b) => b.extra - a.extra)[0];
-    positive = `Paying down ${best.icon ? `${best.icon} ` : ""}${best.name} an extra ${fmt(best.extra, 2)} this month — nice! 💪`;
+    positive = `Paying down ${best.icon ? `${best.icon} ` : ""}${best.name} an extra ${fmt(best.extra, decimals)} this month — nice! 💪`;
   } else if (goalsReached.length > 0) {
     const g = goalsReached[0];
     const target = Number(household.reserveGoals?.[g.cat]?.targetAmount) || 0;
-    positive = `You hit your ${g.icon ? `${g.icon} ` : ""}${g.cat} goal — ${fmt(target, 2)} saved! 🎉`;
+    positive = `You hit your ${g.icon ? `${g.icon} ` : ""}${g.cat} goal — ${fmt(target, decimals)} saved! 🎉`;
   } else if (reserveStatus.some(r => r.extra > MEANINGFUL_EXTRA)) {
     const best = reserveStatus.filter(r => r.extra > MEANINGFUL_EXTRA).sort((a, b) => b.extra - a.extra)[0];
-    positive = `Extra ${fmt(best.extra, 2)} saved for ${best.icon ? `${best.icon} ` : ""}${best.cat} this month!`;
+    positive = `Extra ${fmt(best.extra, decimals)} saved for ${best.icon ? `${best.icon} ` : ""}${best.cat} this month!`;
   } else if (incomeWin) {
-    positive = `Income up this month — ${fmt(incomeThisMonth, 2)} vs your usual ${fmt(priorIncomeAvg, 2)}.`;
+    positive = `Income up this month — ${fmt(incomeThisMonth, decimals)} vs your usual ${fmt(priorIncomeAvg, decimals)}.`;
   } else {
     positive = "Steady as she goes this month.";
   }
@@ -883,7 +883,7 @@ function StatusOverview({ household, selectedMonth }) {
     }).filter(Boolean).sort((a, b) => b.overshoot - a.overshoot);
     if (spikes.length > 0) {
       const s = spikes[0];
-      warning = `${s.icon ? `${s.icon} ` : ""}${s.cat} is running high this month — ${fmt(s.thisMonth, 2)} vs your usual ${fmt(s.avg, 2)}. Keep an eye on it.`;
+      warning = `${s.icon ? `${s.icon} ` : ""}${s.cat} is running high this month — ${fmt(s.thisMonth, decimals)} vs your usual ${fmt(s.avg, decimals)}. Keep an eye on it.`;
     }
   }
 
@@ -900,6 +900,7 @@ function StatusOverview({ household, selectedMonth }) {
 
 function Dashboard({ household, selectedMonth, setSelectedMonth }) {
   const kpis = useMemo(() => computeKpis(household, selectedMonth), [household, selectedMonth]);
+  const dashboardDecimals = household.preferences?.showDecimals ? 2 : 0;
 
   const monthlyData = MONTHS.map((m, i) => ({
     month: m,
@@ -961,11 +962,11 @@ function Dashboard({ household, selectedMonth, setSelectedMonth }) {
       <p style={{ ...fontBody, color: COLORS.inkSoft, margin: "0 0 20px", fontSize: 14 }}>{MONTHS[selectedMonth]} {new Date().getFullYear()}</p>
 
       <div className="kpi-row" style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 20 }}>
-        <KpiCard icon={Wallet} label="Bank balance" value={kpis.bankBalance} tone={COLORS.accent} />
-        <KpiCard icon={Sparkles} label="Free to spend" value={kpis.freeToSpend} tone={COLORS.gold} />
-        <KpiCard icon={PiggyBank} label="Reserved" value={kpis.reservedTotal} tone={"#6B4C8A"} breakdown={reserveBreakdown} />
+        <KpiCard icon={Wallet} label="Bank balance" value={kpis.bankBalance} tone={COLORS.accent} decimals={dashboardDecimals} />
+        <KpiCard icon={Sparkles} label="Free to spend" value={kpis.freeToSpend} tone={COLORS.gold} decimals={dashboardDecimals} />
+        <KpiCard icon={PiggyBank} label="Reserved" value={kpis.reservedTotal} tone={"#6B4C8A"} breakdown={reserveBreakdown} decimals={dashboardDecimals} />
         {totalDebt > 0 && (
-          <KpiCard icon={CreditCard} label="Debt" value={totalDebt} tone={COLORS.alert} breakdown={debtBreakdown} />
+          <KpiCard icon={CreditCard} label="Debt" value={totalDebt} tone={COLORS.alert} breakdown={debtBreakdown} decimals={dashboardDecimals} />
         )}
       </div>
 
@@ -990,7 +991,7 @@ function Dashboard({ household, selectedMonth, setSelectedMonth }) {
                 <CartesianGrid strokeDasharray="3 3" stroke={COLORS.border} vertical={false} />
                 <XAxis dataKey="month" tick={{ fontSize: 11, fill: COLORS.inkSoft }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fontSize: 11, fill: COLORS.inkSoft }} axisLine={false} tickLine={false} />
-                <Tooltip formatter={(v) => fmt(v)} />
+                <Tooltip formatter={(v) => fmt(v, dashboardDecimals)} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Bar dataKey="Income" fill={COLORS.primary} radius={[4, 4, 0, 0]} />
                 <Bar dataKey="Expenses" stackId="out" fill={COLORS.gold} radius={[0, 0, 0, 0]} />
@@ -1015,7 +1016,7 @@ function Dashboard({ household, selectedMonth, setSelectedMonth }) {
                         </span>
                       </span>
                       <span style={{ ...fontBody, fontSize: 12, flexShrink: 0, paddingLeft: 8 }}>
-                        <span style={{ fontWeight: 700, color: COLORS.ink }}>{fmt(d.value)}</span>
+                        <span style={{ fontWeight: 700, color: COLORS.ink }}>{fmt(d.value, dashboardDecimals)}</span>
                         <span style={{ color: COLORS.inkSoft }}> · {spendingTotal > 0 ? Math.round((d.value / spendingTotal) * 100) : 0}%</span>
                       </span>
                     </div>
@@ -3530,7 +3531,7 @@ function CategoriesView({ household, update, sessionPassword, onRename }) {
 
 function PreferencesPanel({ household, update }) {
   const [open, setOpen] = useState(false);
-  const prefs = household.preferences || { showPartnerInitials: true, numberFormat: "US", dateFormat: "MDY", density: "comfortable", showDecimals: true };
+  const prefs = household.preferences || { showPartnerInitials: true, numberFormat: "US", dateFormat: "MDY", density: "comfortable", showDecimals: false };
   const setPref = (key, val) => update(h => ({ ...h, preferences: { ...h.preferences, [key]: val } }));
 
   return (
@@ -3569,14 +3570,15 @@ function PreferencesPanel({ household, update }) {
           </div>
 
           <div>
-            <p style={{ ...fontBody, fontSize: 13, fontWeight: 700, color: COLORS.ink, margin: "0 0 6px" }}>Decimals</p>
+            <p style={{ ...fontBody, fontSize: 13, fontWeight: 700, color: COLORS.ink, margin: "0 0 6px" }}>Decimals on Dashboard</p>
             <p style={{ ...fontBody, fontSize: 12, color: COLORS.inkSoft, margin: "0 0 8px" }}>
-              Show amounts with up to 2 digits after the decimal point, instead of rounded to whole numbers.
+              Show cents on the Dashboard's balance cards and charts, instead of rounded to whole numbers.
+              Expenses, Income, and Reserves always show 2 decimals, regardless of this setting.
             </p>
             <Checkbox
-              checked={prefs.showDecimals !== false}
+              checked={!!prefs.showDecimals}
               onChange={(checked) => setPref("showDecimals", checked)}
-              label="Show decimals"
+              label="Show decimals on Dashboard"
             />
           </div>
 
@@ -3985,7 +3987,6 @@ export default function HouseholdBudgetApp() {
       NUMBER_LOCALE = household.preferences.numberFormat === "EU" ? "de-DE" : "en-US";
       DATE_FORMAT = household.preferences.dateFormat || "MDY";
       DENSITY = household.preferences.density || "comfortable";
-      SHOW_DECIMALS = household.preferences.showDecimals !== false;
     }
   }, [household?.preferences]);
 
