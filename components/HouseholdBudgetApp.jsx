@@ -1828,11 +1828,11 @@ function SettleReserveFlow({ savedYtd, onCancel, onSettle }) {
           <p style={{ ...fontBody, fontSize: 12, fontWeight: 700, color: COLORS.ink, margin: "0 0 6px" }}>
             You'd saved {fmt(savedYtd, 2)} for this. What was actually paid?
           </p>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <input
               type="number" autoFocus onFocus={e => e.target.select()}
               value={paidAmount} onChange={e => setPaidAmount(e.target.value)}
-              style={{ ...fontBody, flex: 1, padding: "8px 10px", borderRadius: 8, border: `1.5px solid ${COLORS.primary}`, fontSize: 14, outline: "none" }}
+              style={{ ...fontBody, flex: "1 1 120px", minWidth: 0, padding: "8px 10px", borderRadius: 8, border: `1.5px solid ${COLORS.primary}`, fontSize: 14, outline: "none" }}
             />
             {stepButton(confirmAmount, "Continue", true)}
             <button onClick={onCancel} style={{ ...fontBody, background: "none", border: "none", color: COLORS.inkSoft, cursor: "pointer", fontSize: 12 }}>
@@ -3116,11 +3116,11 @@ function DebtView({ household, update, selectedMonth }) {
                 </Chip>
               ))}
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <IconPicker icon={icon} setIcon={setIcon} />
               <input value={val} onChange={e => setVal(e.target.value)} onKeyDown={e => e.key === "Enter" && (addDebt(val, icon), setVal(""), setIcon(null))}
                 placeholder="Add your own debt…"
-                style={{ ...fontBody, flex: 1, padding: "9px 12px", borderRadius: 8, border: `1.5px solid ${COLORS.border}`, fontSize: 13, outline: "none" }} />
+                style={{ ...fontBody, flex: "1 1 120px", minWidth: 0, padding: "9px 12px", borderRadius: 8, border: `1.5px solid ${COLORS.border}`, fontSize: 13, outline: "none" }} />
               <button onClick={() => { addDebt(val, icon); setVal(""); setIcon(null); }} style={{ ...fontBody, background: COLORS.primary, color: "#fff", border: "none", borderRadius: 8, padding: "0 14px", fontWeight: 700, cursor: "pointer" }}>Add</button>
             </div>
           </>
@@ -3302,11 +3302,11 @@ function ChangeCategoriesPanel({ type, suggestions, household, update, selectedM
               </Chip>
             ))}
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <IconPicker icon={icon} setIcon={setIcon} />
             <input value={val} onChange={e => setVal(e.target.value)} onKeyDown={e => e.key === "Enter" && (addCat(val, icon), setVal(""), setIcon(null))}
               placeholder="Add your own category…"
-              style={{ ...fontBody, flex: 1, padding: "9px 12px", borderRadius: 8, border: `1.5px solid ${COLORS.border}`, fontSize: 13, outline: "none" }} />
+              style={{ ...fontBody, flex: "1 1 120px", minWidth: 0, padding: "9px 12px", borderRadius: 8, border: `1.5px solid ${COLORS.border}`, fontSize: 13, outline: "none" }} />
             <button onClick={() => { addCat(val, icon); setVal(""); setIcon(null); }} style={{ ...fontBody, background: COLORS.primary, color: "#fff", border: "none", borderRadius: 8, padding: "0 14px", fontWeight: 700, cursor: "pointer" }}>Add</button>
           </div>
         </>
