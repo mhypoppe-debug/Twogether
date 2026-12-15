@@ -122,13 +122,16 @@ let CURRENCY_SYMBOL = "$";
 let NUMBER_LOCALE = "en-US"; // "en-US" -> 1,234.56   ·   "de-DE" -> 1.234,56
 let DATE_FORMAT = "MDY";
 let DENSITY = "comfortable"; // "comfortable" | "compact"
+let SHOW_DECIMALS = true; // Settings > Preferences toggle — false rounds every amount to whole numbers
 const spacing = (comfortable, compact) => (DENSITY === "compact" ? compact : comfortable);
 
-// decimals defaults to 0 (Dashboard and Debt show whole numbers); other tabs pass 2.
+// decimals defaults to 0 (Dashboard and Debt always show whole numbers); other tabs pass
+// 2, unless the user has turned decimals off in Settings, in which case it's always 0.
 const fmt = (n, decimals = 0) => {
+  const d = SHOW_DECIMALS ? decimals : 0;
   const v = Number(n) || 0;
   const neg = v < 0;
-  return (neg ? `-${CURRENCY_SYMBOL}` : CURRENCY_SYMBOL) + Math.abs(v).toLocaleString(NUMBER_LOCALE, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return (neg ? `-${CURRENCY_SYMBOL}` : CURRENCY_SYMBOL) + Math.abs(v).toLocaleString(NUMBER_LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
 };
 
 function formatDate(dateStr) {
@@ -173,6 +176,7 @@ function emptyHousehold() {
       numberFormat: "US",   // "US" = 1,234.56   ·   "EU" = 1.234,56
       dateFormat: "MDY",    // "MDY" = 07/14/2026   ·   "DMY" = 14/07/2026
       density: "comfortable", // "comfortable" | "compact"
+      showDecimals: true, // false rounds every shown amount to whole numbers
     },
   };
 }
@@ -3526,7 +3530,7 @@ function CategoriesView({ household, update, sessionPassword, onRename }) {
 
 function PreferencesPanel({ household, update }) {
   const [open, setOpen] = useState(false);
-  const prefs = household.preferences || { showPartnerInitials: true, numberFormat: "US", dateFormat: "MDY", density: "comfortable" };
+  const prefs = household.preferences || { showPartnerInitials: true, numberFormat: "US", dateFormat: "MDY", density: "comfortable", showDecimals: true };
   const setPref = (key, val) => update(h => ({ ...h, preferences: { ...h.preferences, [key]: val } }));
 
   return (
@@ -3562,6 +3566,18 @@ function PreferencesPanel({ household, update }) {
               <Chip active={prefs.numberFormat === "US"} onClick={() => setPref("numberFormat", "US")}>1,234.56 (US)</Chip>
               <Chip active={prefs.numberFormat === "EU"} onClick={() => setPref("numberFormat", "EU")}>1.234,56 (EU)</Chip>
             </div>
+          </div>
+
+          <div>
+            <p style={{ ...fontBody, fontSize: 13, fontWeight: 700, color: COLORS.ink, margin: "0 0 6px" }}>Decimals</p>
+            <p style={{ ...fontBody, fontSize: 12, color: COLORS.inkSoft, margin: "0 0 8px" }}>
+              Show amounts with up to 2 digits after the decimal point, instead of rounded to whole numbers.
+            </p>
+            <Checkbox
+              checked={prefs.showDecimals !== false}
+              onChange={(checked) => setPref("showDecimals", checked)}
+              label="Show decimals"
+            />
           </div>
 
           <div>
@@ -3969,6 +3985,7 @@ export default function HouseholdBudgetApp() {
       NUMBER_LOCALE = household.preferences.numberFormat === "EU" ? "de-DE" : "en-US";
       DATE_FORMAT = household.preferences.dateFormat || "MDY";
       DENSITY = household.preferences.density || "comfortable";
+      SHOW_DECIMALS = household.preferences.showDecimals !== false;
     }
   }, [household?.preferences]);
 
