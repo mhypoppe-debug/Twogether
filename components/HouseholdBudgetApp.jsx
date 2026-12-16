@@ -1205,7 +1205,7 @@ function IncomeView({ household, update, selectedMonth, setSelectedMonth, myIden
           <input placeholder="Note (optional)" onKeyDown={e => e.key === "Enter" && addTransaction()} value={note} onChange={e => setNote(e.target.value)} style={{ ...fontBody, padding: "10px 12px", borderRadius: 8, border: `1.5px solid ${COLORS.border}`, fontSize: 14, flex: 1, minWidth: 160 }} />
           <button onClick={addTransaction} style={{ ...fontBody, background: COLORS.primary, color: "#fff", border: "none", borderRadius: 8, padding: "0 18px", fontWeight: 700, cursor: "pointer" }}>Add</button>
         </div>
-        {household.partners?.length > 0 && (
+        {household.partners?.length > 0 && !myIdentity && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span style={{ ...fontBody, fontSize: 12, color: COLORS.inkSoft, fontWeight: 600 }}>Logged by:</span>
             {household.partners.map(p => (
@@ -1761,7 +1761,7 @@ function ExpensesView({ household, update, selectedMonth, setSelectedMonth, myId
           <input placeholder="Note (optional)" onKeyDown={e => e.key === "Enter" && addTransaction()} value={note} onChange={e => setNote(e.target.value)} style={{ ...fontBody, padding: "10px 12px", borderRadius: 8, border: `1.5px solid ${COLORS.border}`, fontSize: 14, flex: 1, minWidth: 160 }} />
           <button onClick={addTransaction} style={{ ...fontBody, background: COLORS.primary, color: "#fff", border: "none", borderRadius: 8, padding: "0 18px", fontWeight: 700, cursor: "pointer" }}>Add</button>
         </div>
-        {household.partners?.length > 0 && (
+        {household.partners?.length > 0 && !myIdentity && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <span style={{ ...fontBody, fontSize: 12, color: COLORS.inkSoft, fontWeight: 600 }}>Logged by:</span>
             {household.partners.map(p => (
@@ -2459,7 +2459,7 @@ function ReservesView({ household, update, selectedMonth, setSelectedMonth, myId
           <input placeholder="Note (optional)" onKeyDown={e => e.key === "Enter" && addTransaction()} value={note} onChange={e => setNote(e.target.value)} style={{ ...fontBody, padding: "10px 12px", borderRadius: 8, border: `1.5px solid ${COLORS.border}`, fontSize: 14, flex: 1, minWidth: 160 }} />
           <button onClick={addTransaction} style={{ ...fontBody, background: COLORS.primary, color: "#fff", border: "none", borderRadius: 8, padding: "0 18px", fontWeight: 700, cursor: "pointer" }}>Add</button>
         </div>
-        {household.partners?.length > 0 && (
+        {household.partners?.length > 0 && !myIdentity && (
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
             <span style={{ ...fontBody, fontSize: 12, color: COLORS.inkSoft, fontWeight: 600 }}>Logged by:</span>
             {household.partners.map(p => (
