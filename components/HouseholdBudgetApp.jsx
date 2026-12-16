@@ -1082,11 +1082,11 @@ function Dashboard({ household, selectedMonth, setSelectedMonth }) {
 /* ============================================================
    INCOME VIEW  (styled like Reserves — one card per category)
    ============================================================ */
-function IncomeView({ household, update, selectedMonth, setSelectedMonth }) {
+function IncomeView({ household, update, selectedMonth, setSelectedMonth, myIdentity }) {
   const [category, setCategory] = useState("");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const [loggedBy, setLoggedBy] = useState(household.partners?.[0] || "");
+  const [loggedBy, setLoggedBy] = useState((myIdentity && household.partners?.includes(myIdentity)) ? myIdentity : (household.partners?.[0] || ""));
   const [chartMode, setChartMode] = useState("month"); // "month" | "ytd"
 
   const addTransaction = () => {
@@ -1457,11 +1457,11 @@ function extractTransactionCandidatesFromOcrBlocks(blocks, referenceDate = new D
   return extractTransactionCandidatesFromOcrLines(blockLineGroups.flat(), referenceDate);
 }
 
-function ExpensesView({ household, update, selectedMonth, setSelectedMonth }) {
+function ExpensesView({ household, update, selectedMonth, setSelectedMonth, myIdentity }) {
   const [category, setCategory] = useState("");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const [loggedBy, setLoggedBy] = useState(household.partners?.[0] || "");
+  const [loggedBy, setLoggedBy] = useState((myIdentity && household.partners?.includes(myIdentity)) ? myIdentity : (household.partners?.[0] || ""));
   const [chartMode, setChartMode] = useState("month"); // "month" | "ytd"
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState("");
@@ -2163,12 +2163,12 @@ function ReserveGoalCard({ cat, icon, savedYtd, arr, goal, releasedIdx, monthly,
   );
 }
 
-function ReservesView({ household, update, selectedMonth, setSelectedMonth }) {
+function ReservesView({ household, update, selectedMonth, setSelectedMonth, myIdentity }) {
   const [draggedCat, setDraggedCat] = useState(null);
   const [category, setCategory] = useState("");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const [loggedBy, setLoggedBy] = useState(household.partners?.[0] || "");
+  const [loggedBy, setLoggedBy] = useState((myIdentity && household.partners?.includes(myIdentity)) ? myIdentity : (household.partners?.[0] || ""));
   const [chartMode, setChartMode] = useState("month"); // "month" | "ytd"
   const [logAllResult, setLogAllResult] = useState("");
 
@@ -3577,13 +3577,27 @@ function AccountPanel({ household, sessionPassword, onRename }) {
   );
 }
 
-function CategoriesView({ household, update, sessionPassword, onRename }) {
+function CategoriesView({ household, update, sessionPassword, onRename, myIdentity, setMyIdentity }) {
+  const partnerNames = (household.partners || []).map(p => (p || "").trim()).filter(Boolean);
   return (
     <div className="page-content" style={{ flex: 1 }}>
       <h1 style={{ ...fontDisplay, fontSize: 30, color: COLORS.ink, margin: "0 0 4px" }}>Settings</h1>
       <p style={{ ...fontBody, color: COLORS.inkSoft, margin: "0 0 24px", fontSize: 14 }}>Account, balance, and appearance. Categories are managed from the Income, Expenses, and Reserves pages themselves.</p>
       <InstallAppCard />
       <AccountPanel household={household} sessionPassword={sessionPassword} onRename={onRename} />
+      {partnerNames.length > 0 && (
+        <Card style={{ marginBottom: 20 }}>
+          <h3 style={{ ...fontDisplay, fontSize: 17, margin: "0 0 4px", color: COLORS.ink }}>Who are you?</h3>
+          <p style={{ ...fontBody, fontSize: 13, color: COLORS.inkSoft, margin: "0 0 12px" }}>
+            This device remembers who's using it, so "Logged by" is already filled in when you log something.
+          </p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {partnerNames.map(name => (
+              <Chip key={name} active={myIdentity === name} onClick={() => setMyIdentity(name)}>{name}</Chip>
+            ))}
+          </div>
+        </Card>
+      )}
       <Card style={{ marginBottom: 20 }}>
         <h3 style={{ ...fontDisplay, fontSize: 17, margin: "0 0 4px", color: COLORS.ink }}>Starting balance</h3>
         <p style={{ ...fontBody, fontSize: 13, color: COLORS.inkSoft, margin: "0 0 12px" }}>
@@ -3817,6 +3831,21 @@ function parseInviteFromHash() {
 
 const SESSION_KEY = "twogether_session"; // { id, password } — stored locally so you stay logged in
 
+// Which partner is using *this device* — asked once at login so "Logged by" can default
+// to the right person instead of making you pick it every single time. Keyed by household
+// code since the same device could in theory log into more than one household.
+const IDENTITY_KEY = "twogether_identity";
+function loadIdentity(code) {
+  try { return (JSON.parse(localStorage.getItem(IDENTITY_KEY) || "{}"))[code || "local"] || null; } catch { return null; }
+}
+function saveIdentity(code, name) {
+  try {
+    const map = JSON.parse(localStorage.getItem(IDENTITY_KEY) || "{}");
+    map[code || "local"] = name;
+    localStorage.setItem(IDENTITY_KEY, JSON.stringify(map));
+  } catch {}
+}
+
 // --- Backup safety net: works even when the cloud storage above is having a bad day ---
 function exportHouseholdToFile(household) {
   const blob = new Blob([JSON.stringify({ household, exportedAt: new Date().toISOString() }, null, 2)], { type: "application/json" });
@@ -3999,15 +4028,34 @@ function LandingScreen({ onCreate, onJoin, onImport }) {
 }
 
 export default function HouseholdBudgetApp() {
-  const [screen, setScreen] = useState("loading"); // "loading" | "landing" | "onboarding" | "app" | "created"
+  const [screen, setScreen] = useState("loading"); // "loading" | "landing" | "onboarding" | "app" | "created" | "whoami"
   const [household, setHousehold] = useState(null);
   const [sessionPassword, setSessionPassword] = useState(null); // kept in memory + localStorage so you stay logged in
   const [view, setView] = useState("dashboard");
   const [selectedMonth, setSelectedMonth] = useState(DEFAULT_MONTH_IDX);
   const [saveStatus, setSaveStatus] = useState(""); // "", "saving", "saved", "error"
   const [justCreatedId, setJustCreatedId] = useState(null);
+  const [myIdentity, setMyIdentityState] = useState(null); // which partner this device belongs to
 
   const update = (fn) => setHousehold(h => fn(h));
+
+  const setMyIdentity = (name) => {
+    saveIdentity(household?.code, name);
+    setMyIdentityState(name);
+  };
+
+  // Decide whether to go straight into the app, or ask "who are you?" first — only
+  // needed once per device, and only when there are named partners to choose between.
+  const enterApp = (h, code) => {
+    const identity = loadIdentity(code);
+    const names = (h.partners || []).map(p => (p || "").trim()).filter(Boolean);
+    setMyIdentityState(identity);
+    if (names.length > 0 && !names.includes(identity)) {
+      setScreen("whoami");
+    } else {
+      setScreen("app");
+    }
+  };
 
   // On first load, try to restore the session from localStorage so you don't
   // have to log in again every time you open the site.
@@ -4022,7 +4070,7 @@ export default function HouseholdBudgetApp() {
           setHousehold({ ...h, code: invite.id });
           setSessionPassword(invite.password);
           try { localStorage.setItem(SESSION_KEY, JSON.stringify({ id: invite.id, password: invite.password })); } catch {}
-          setScreen("app");
+          enterApp(h, invite.id);
           return;
         }
       }
@@ -4033,7 +4081,7 @@ export default function HouseholdBudgetApp() {
         if (h) {
           setHousehold({ ...h, code: saved.id });
           setSessionPassword(saved.password);
-          setScreen("app");
+          enterApp(h, saved.id);
           return;
         }
       }
@@ -4111,7 +4159,7 @@ export default function HouseholdBudgetApp() {
       setSessionPassword(plainPassword);
       setHousehold(withCode);
       rememberSession(code.trim(), plainPassword);
-      setScreen("app");
+      enterApp(h, code.trim());
       return true;
     } catch (e) {
       console.error("Join failed:", e);
@@ -4170,9 +4218,10 @@ export default function HouseholdBudgetApp() {
           onCreate={() => setScreen("onboarding")}
           onJoin={handleJoin}
           onImport={(h) => {
-            setHousehold(normalizeHousehold(h));
+            const normalized = normalizeHousehold(h);
+            setHousehold(normalized);
             setSessionPassword(null); // restored from file, not tied to cloud storage until saved again
-            setScreen("app");
+            enterApp(normalized, normalized.code);
           }}
         />
       </>
@@ -4219,13 +4268,53 @@ export default function HouseholdBudgetApp() {
                 Keep this ID somewhere safe — you'll both need it (plus your password) to log back in later.
               </p>
               <button
-                onClick={() => setScreen("app")}
+                onClick={() => enterApp(household, household.code)}
                 style={{
                   ...fontBody, width: "100%", background: COLORS.gold, color: COLORS.ink, border: "none", borderRadius: 10,
                   padding: "12px 18px", fontWeight: 700, fontSize: 15, cursor: "pointer",
                 }}
               >
                 Continue to my household →
+              </button>
+            </Card>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  if (screen === "whoami") {
+    const names = (household?.partners || []).map(p => (p || "").trim()).filter(Boolean);
+    return (
+      <>
+        <FontLoader />
+        <ResponsiveStyles />
+        <div style={{ minHeight: "100dvh", background: `radial-gradient(circle at 20% 10%, ${COLORS.lavender}, ${COLORS.bg} 60%)`, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+          <div style={{ width: "100%", maxWidth: 420 }}>
+            <Card>
+              <h2 style={{ ...fontDisplay, fontSize: 22, margin: "0 0 8px", color: COLORS.ink }}>Who are you?</h2>
+              <p style={{ ...fontBody, fontSize: 14, color: COLORS.inkSoft, margin: "0 0 20px" }}>
+                So this device can remember it, and you won't have to pick it every time you log something.
+              </p>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 16 }}>
+                {names.map(name => (
+                  <button
+                    key={name}
+                    onClick={() => { setMyIdentity(name); setScreen("app"); }}
+                    style={{
+                      ...fontBody, width: "100%", background: COLORS.lavender, color: COLORS.primary, border: "none", borderRadius: 10,
+                      padding: "12px 16px", fontWeight: 700, fontSize: 15, cursor: "pointer", textAlign: "left",
+                    }}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={() => setScreen("app")}
+                style={{ ...fontBody, background: "none", border: "none", cursor: "pointer", color: COLORS.inkSoft, fontSize: 13, fontWeight: 600, padding: 0 }}
+              >
+                Not now — ask me each time instead
               </button>
             </Card>
           </div>
@@ -4261,11 +4350,11 @@ export default function HouseholdBudgetApp() {
           </div>
           <div style={{ flex: 1 }}>
             {view === "dashboard" && <Dashboard household={household} selectedMonth={selectedMonth} />}
-            {view === "income" && <IncomeView household={household} update={update} selectedMonth={selectedMonth} />}
-            {view === "expenses" && <ExpensesView household={household} update={update} selectedMonth={selectedMonth} />}
-            {view === "reserves" && <ReservesView household={household} update={update} selectedMonth={selectedMonth} />}
+            {view === "income" && <IncomeView household={household} update={update} selectedMonth={selectedMonth} myIdentity={myIdentity} />}
+            {view === "expenses" && <ExpensesView household={household} update={update} selectedMonth={selectedMonth} myIdentity={myIdentity} />}
+            {view === "reserves" && <ReservesView household={household} update={update} selectedMonth={selectedMonth} myIdentity={myIdentity} />}
             {view === "debt" && <DebtView household={household} update={update} selectedMonth={selectedMonth} />}
-            {view === "categories" && <CategoriesView household={household} update={update} sessionPassword={sessionPassword} onRename={handleRename} />}
+            {view === "categories" && <CategoriesView household={household} update={update} sessionPassword={sessionPassword} onRename={handleRename} myIdentity={myIdentity} setMyIdentity={setMyIdentity} />}
           </div>
         </div>
       </div>
