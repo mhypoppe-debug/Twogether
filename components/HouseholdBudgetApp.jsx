@@ -1317,6 +1317,24 @@ function extractNoteFromOcrText(text) {
   return candidate || "";
 }
 
+// Dedicated parser for bank "card purchase" notification e-mails — e.g.
+// "...Credit Card ending with 0488 at 1+1 SNACK BAR REST KRALENDIJK BQ, for US$12.00 at
+// 17:23:24." A screenshot of one of these is mostly e-mail-app chrome (subject line,
+// "Inbox" label, sender name, "to me") with the actual merchant buried mid-sentence in the
+// body — the generic "first line with words" guess above picks up that chrome instead.
+// Matching this specific sentence shape sidesteps all of it. Works on the whole OCR'd text
+// (not line by line), since the sentence is usually word-wrapped across 2-3 OCR lines.
+function extractPurchaseEmailTransaction(text) {
+  const joined = text.replace(/\s+/g, " ");
+  const m = joined.match(/\bcard\s+ending\s+(?:with|in)\s+[\d\s*]{3,8}\s+at\s+(.+?),\s*for\s+(?:US\$|U\.S\.\$|USD\s*|[€$£])?\s?([\d.,]+)/i);
+  if (!m) return null;
+  const amount = parseOcrAmountMatch(m[2]);
+  if (amount == null) return null;
+  const note = m[1].trim().replace(/\s{2,}/g, " ");
+  if (!note) return null;
+  return { amount, note };
+}
+
 const OCR_MONTH_NAMES = {
   jan: 1, january: 1, januari: 1,
   feb: 2, february: 2, februari: 2,
@@ -1497,9 +1515,18 @@ function ExpensesView({ household, update, selectedMonth, setSelectedMonth, myId
       await worker.terminate();
       const blockLineGroups = ocrBlocksToLineGroups(data.blocks || []);
       setScanDebugText(blockLineGroups.map((g, i) => `Block ${i + 1}:\n${g.map(l => `  "${l}"`).join("\n")}`).join("\n\n") || data.text || "(nothing recognised)");
-      const candidates = extractTransactionCandidatesFromOcrBlocks(data.blocks || []);
 
-      if (candidates.length > 1) {
+      // A screenshot of a bank's "you made a purchase" e-mail reads as mostly e-mail-app
+      // chrome around one sentence — check for that specific shape before falling back to
+      // the generic list/single-row logic below, which would otherwise pick up the subject
+      // line or sender name instead of the actual merchant.
+      const emailMatch = extractPurchaseEmailTransaction(data.text);
+      const candidates = emailMatch ? [] : extractTransactionCandidatesFromOcrBlocks(data.blocks || []);
+
+      if (emailMatch) {
+        setAmount(String(emailMatch.amount));
+        setNote(emailMatch.note);
+      } else if (candidates.length > 1) {
         setScanQueue(candidates.map((c, i) => ({
           id: `${Date.now()}-${i}`, amount: String(c.amount), note: c.note || "", date: c.date || "",
           category: "", duplicateOf: findDuplicate(c.date, c.amount) || null,
