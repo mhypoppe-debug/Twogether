@@ -3746,10 +3746,19 @@ function withTimeout(promise, ms, label) {
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 async function apiCall(path, body, ms = 10000) {
-  const res = await withTimeout(
-    fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
-    ms, "Request"
-  );
+  let res;
+  try {
+    res = await withTimeout(
+      fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+      ms, "Request"
+    );
+  } catch (e) {
+    // Couldn't even reach the server — no connection, not a real "wrong password" or
+    // "server error". Tagged so callers can tell the two apart (e.g. to show "you're
+    // offline" instead of silently bouncing back to the login screen).
+    e.isNetworkError = true;
+    throw e;
+  }
   let json;
   try { json = await res.json(); } catch { json = {}; }
   if (!res.ok) throw new Error(json.error || `Server responded ${res.status}`);
@@ -3820,6 +3829,10 @@ async function loadHouseholdRecord(id, plainPassword) {
     const { household } = await apiCall("/api/household/login", { id, password: plainPassword });
     return normalizeHousehold(household);
   } catch (e) {
+    // A real "no connection" failure is a different situation from a wrong password or a
+    // server error — callers restoring a saved session need to tell them apart, so let it
+    // propagate instead of treating it the same as "not logged in".
+    if (e.isNetworkError) throw e;
     return null;
   }
 }
@@ -4092,29 +4105,49 @@ export default function HouseholdBudgetApp() {
       if (invite) {
         // Strip the credentials out of the URL/history right away, whether or not login succeeds.
         window.history.replaceState(null, "", window.location.pathname + window.location.search);
-        const h = await loadHouseholdRecord(invite.id, invite.password);
-        if (h) {
-          setHousehold({ ...h, code: invite.id });
-          setSessionPassword(invite.password);
-          try { localStorage.setItem(SESSION_KEY, JSON.stringify({ id: invite.id, password: invite.password })); } catch {}
-          enterApp(h, invite.id);
-          return;
+        try {
+          const h = await loadHouseholdRecord(invite.id, invite.password);
+          if (h) {
+            setHousehold({ ...h, code: invite.id });
+            setSessionPassword(invite.password);
+            try { localStorage.setItem(SESSION_KEY, JSON.stringify({ id: invite.id, password: invite.password })); } catch {}
+            enterApp(h, invite.id);
+            return;
+          }
+        } catch (e) {
+          if (e.isNetworkError) { setScreen("offline"); return; }
         }
       }
       let saved = null;
       try { saved = JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch {}
       if (saved?.id && saved?.password) {
-        const h = await loadHouseholdRecord(saved.id, saved.password);
-        if (h) {
-          setHousehold({ ...h, code: saved.id });
-          setSessionPassword(saved.password);
-          enterApp(h, saved.id);
-          return;
+        try {
+          const h = await loadHouseholdRecord(saved.id, saved.password);
+          if (h) {
+            setHousehold({ ...h, code: saved.id });
+            setSessionPassword(saved.password);
+            enterApp(h, saved.id);
+            return;
+          }
+        } catch (e) {
+          // No connection to check the saved login with — rather than bounce you to the
+          // landing screen (which looks like you were logged out), say so and let you retry
+          // once you're back online. Your actual data is untouched on the server either way.
+          if (e.isNetworkError) { setScreen("offline"); return; }
         }
       }
       setScreen("landing");
     })();
   }, []);
+
+  // While showing the "you're offline" screen, reload automatically the moment the browser
+  // reports a connection again, so getting back online is enough — no need to tap anything.
+  useEffect(() => {
+    if (screen !== "offline") return;
+    const onOnline = () => window.location.reload();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [screen]);
 
   // Persist to the remote record whenever household data changes (after initial creation/join)
   useEffect(() => {
@@ -4231,6 +4264,32 @@ export default function HouseholdBudgetApp() {
             @keyframes sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
             @keyframes bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
           `}</style>
+        </div>
+      </>
+    );
+  }
+
+  if (screen === "offline") {
+    return (
+      <>
+        <FontLoader />
+        <ResponsiveStyles />
+        <div style={{ minHeight: "100dvh", background: `radial-gradient(circle at 20% 10%, ${COLORS.lavender}, ${COLORS.bg} 60%)`, display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+          <div style={{ width: "100%", maxWidth: 380, textAlign: "center" }}>
+            <Card>
+              <div style={{ fontSize: 40, marginBottom: 8 }}>📡</div>
+              <h2 style={{ ...fontDisplay, fontSize: 20, margin: "0 0 8px", color: COLORS.ink }}>You're offline</h2>
+              <p style={{ ...fontBody, fontSize: 14, color: COLORS.inkSoft, margin: "0 0 20px" }}>
+                Can't reach your household right now — your data is safe, we just need a connection to load it. This'll pick back up on its own once you're back online.
+              </p>
+              <button
+                onClick={() => window.location.reload()}
+                style={{ ...fontBody, width: "100%", background: COLORS.primary, color: "#fff", border: "none", borderRadius: 10, padding: "12px 18px", fontWeight: 700, fontSize: 15, cursor: "pointer" }}
+              >
+                Try again
+              </button>
+            </Card>
+          </div>
         </div>
       </>
     );
